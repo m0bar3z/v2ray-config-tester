@@ -119,7 +119,7 @@ def local_environment(with_api=False):
     if not shutil.which("curl"):
         raise RuntimeError("curl is required for the integration tests.")
     with ExitStack() as stack:
-        directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="v2ray-probe-test-"))
+        directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="v2ray-config-tester-test-"))
         target = start_http(stack, ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)) + "/"
         # Binding without listening reserves a port that reliably refuses TCP.
         dead_socket = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))

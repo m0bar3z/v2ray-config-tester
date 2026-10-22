@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manage the local v2ray-probe server: start, stop, restart, status, logs.
+# Manage the local v2ray-config-tester server: start, stop, restart, status, logs.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,7 +17,7 @@ dim()   { printf '\033[2m%s\033[0m\n' "$1"; }
 bold()  { printf '\033[1m%s\033[0m\n' "$1"; }
 
 usage() {
-  bold "v2ray-probe - server control"
+  bold "v2ray-config-tester - server control"
   dim ""
   cat <<EOF
   ./manage.sh start [--port N] [--host H]   start in the background

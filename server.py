@@ -30,7 +30,7 @@ STATIC_TYPES = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "v2ray-probe/1.0"
+    server_version = "v2ray-config-tester/1.0"
     protocol_version = "HTTP/1.1"
 
     def _send(self, code, body=b"", content_type="application/json; charset=utf-8"):
@@ -266,7 +266,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="v2ray-probe: test proxy configs through a local web UI.")
+    parser = argparse.ArgumentParser(description="v2ray-config-tester: test proxy configs through a local web UI.")
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="bind port (default: 8000)")
     parser.add_argument("-v", "--verbose", action="store_true", help="log every request")
@@ -278,7 +278,7 @@ def main():
     Server.verbose = args.verbose
     httpd = Server((args.host, args.port), Handler)
     shown = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
-    print(f"v2ray-probe ready on http://{shown}:{args.port}  (ctrl-c to stop)", flush=True)
+    print(f"v2ray-config-tester ready on http://{shown}:{args.port}  (ctrl-c to stop)", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

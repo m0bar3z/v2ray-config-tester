@@ -1,10 +1,10 @@
-# v2ray-probe
+# v2ray-config-tester
 
 Test whether your proxy configs actually connect. Paste a share link or a whole
 subscription into a local web interface and get real connection results, latency,
 and an optional exit IP, powered by Xray-core.
 
-![v2ray-probe showing completed local demo tests](docs/screenshot.png)
+![v2ray-config-tester showing completed local demo tests](docs/screenshot.png)
 
 *The screenshot uses generated local fixtures, with working, closed-port, and
 invalid configs. It contains no personal subscriptions or public proxy servers.*
@@ -183,7 +183,7 @@ curl --noproxy '*' http://127.0.0.1:8000/api/health
 
 ## License and acknowledgments
 
-v2ray-probe's code is available under the [MIT license](LICENSE).
+v2ray-config-tester's code is available under the [MIT license](LICENSE).
 
 Proxy execution is provided by [Xray-core](https://github.com/XTLS/Xray-core),
 developed by the XTLS project and licensed under MPL-2.0. See
