@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v2ray-probe</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>v2ray-probe</h1>
+  <p class="sub">Paste a share link, pick a URL, and see whether the proxy actually connects.</p>
+
+  <form id="form">
+    <div class="label-row">
+      <label for="uri">config</label>
+      <button type="button" id="paste" class="link-btn">paste from clipboard</button>
+    </div>
+    <textarea id="uri" name="uri" rows="6" spellcheck="false" autocomplete="off"
+      placeholder="vless://uuid@server:443?security=reality&amp;pbk=...&amp;sni=...#name
+one config per line, or paste a whole subscription at once"></textarea>
+    <p class="hint" id="uri-hint">supports vless, vmess, trojan, ss and socks &middot; paste many at once for a bulk run</p>
+
+    <div class="row">
+      <div class="field">
+        <label for="url">test url</label>
+        <input id="url" name="url" type="text" spellcheck="false" autocomplete="off"
+          value="https://www.google.com/generate_204">
+      </div>
+      <div class="field small">
+        <label for="timeout">timeout</label>
+        <select id="timeout" name="timeout">
+          <option value="5" selected>5s</option>
+          <option value="10">10s</option>
+          <option value="20">20s</option>
+          <option value="30">30s</option>
+        </select>
+      </div>
+    </div>
+
+    <label class="check">
+      <input type="checkbox" id="exitip" checked>
+      <span>show exit ip</span>
+    </label>
+
+    <div class="presets">
+      <span>try:</span>
+      <button type="button" data-url="https://www.google.com/generate_204">google</button>
+      <button type="button" data-url="https://www.youtube.com/">youtube</button>
+      <button type="button" data-url="https://api.ipify.org?format=json">my ip</button>
+      <button type="button" data-url="https://github.com/">github</button>
+      <button type="button" data-url="https://www.instagram.com/">instagram</button>
+    </div>
+
+    <button type="submit" id="submit">test config</button>
+  </form>
+
+  <section id="result" class="result hidden" aria-live="polite">
+    <div class="verdict">
+      <span id="badge" class="badge">…</span>
+      <p id="message"></p>
+    </div>
+    <dl id="details" class="details"></dl>
+    <details id="logwrap" class="logwrap hidden">
+      <summary>xray log</summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+
+  <section id="bulk" class="result hidden" aria-live="polite">
+    <div class="bulk-head">
+      <div>
+        <span id="bulk-badge" class="badge">…</span>
+        <p id="bulk-summary" class="bulk-summary">testing…</p>
+      </div>
+      <div class="bulk-actions">
+        <button type="button" id="copy-working" class="ghost">copy working</button>
+        <button type="button" id="export" class="ghost">export</button>
+      </div>
+    </div>
+    <p id="bulk-counter" class="bulk-counter">0 / 0 tested</p>
+    <div class="progress" id="bulk-progress"><div id="bulk-bar"></div></div>
+    <table class="table">
+      <thead>
+        <tr>
+          <th class="c-status">status</th>
+          <th>name</th>
+          <th>server</th>
+          <th class="c-num">time</th>
+          <th class="c-num">code</th>
+          <th>exit ip</th>
+        </tr>
+      </thead>
+      <tbody id="bulk-rows"></tbody>
+    </table>
+    <p class="empty hidden" id="bulk-empty">nothing passed this run</p>
+  </section>
+</main>
+<script src="script.js"></script>
+</body>
+</html>
