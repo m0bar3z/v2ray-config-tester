@@ -1,0 +1,21 @@
+# Downloaded Xray core and assets; installed by setup.sh
+/bin/
+
+# Local server state and logs
+/run/
+*.log
+
+# Python-generated files and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local environment settings
+.env
+.env.*
+!.env.example
+
+# Editor and operating system files
+.DS_Store
+*.swp
