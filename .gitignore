@@ -5,11 +5,24 @@
 /run/
 *.log
 
+# Frontend dependencies and build output
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.vite/
+/frontend/*.tsbuildinfo
+
 # Python-generated files and virtual environments
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+
+# Test caches and coverage reports
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+/frontend/coverage/
 
 # Local environment settings
 .env
