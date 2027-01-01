@@ -8,7 +8,7 @@ import socket
 import subprocess
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import CancelledError, FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, asdict, replace
 from urllib.parse import urlsplit
 
@@ -21,6 +21,7 @@ ASSET_DIR = os.path.join(BASE_DIR, "bin")
 MAX_URL_LENGTH = 2048
 MIN_TIMEOUT, MAX_TIMEOUT = 1.0, 60.0
 DEFAULT_TIMEOUT = 5.0
+MAX_WORKERS = 8
 STARTUP_GRACE = 3.0
 EXIT_IP_ENDPOINTS = (
     "https://api.ipify.org?format=json",
@@ -134,15 +135,37 @@ def _curl_env():
     return env
 
 
-def _run_curl(args, timeout):
+def _check_cancel(cancelled):
+    if cancelled and cancelled():
+        raise CancelledError()
+
+
+def _capture(args, timeout, env, cancelled):
+    """Poll during subprocess I/O so disconnects also stop in-flight probes."""
+    _check_cancel(cancelled)
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, env=env) as proc:
+        try:
+            while True:
+                _check_cancel(cancelled)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                try:
+                    out, err = proc.communicate(timeout=min(remaining, 0.1))
+                    return subprocess.CompletedProcess(args, proc.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def _run_curl(args, timeout, cancelled=None):
     try:
-        proc = subprocess.run(
-            ["curl", "-sS", "--noproxy", "", *args],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=_curl_env(),
-        )
+        proc = _capture(["curl", "-sS", "--noproxy", "", *args],
+                        timeout, _curl_env(), cancelled)
     except subprocess.TimeoutExpired:
         return None, "timed out"
     except FileNotFoundError:
@@ -167,8 +190,9 @@ def _read_log(path, proc):
     return lines[-12:]
 
 
-def _wait_for_port(port, proc, log_path, deadline):
+def _wait_for_port(port, proc, log_path, deadline, cancelled=None):
     while time.time() < deadline:
+        _check_cancel(cancelled)
         if proc.poll() is not None:
             raise TestError("xray rejected the config", _read_log(log_path, proc))
         try:
@@ -189,16 +213,16 @@ def _shorten(line):
     return line
 
 
-def _check_config(outbound):
+def _check_config(outbound, cancelled=None):
     """Ask xray to validate the outbound before spending time on a probe."""
     config = build_xray_config(outbound, 1)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
         json.dump(config, handle)
         path = handle.name
     try:
-        proc = subprocess.run(
+        proc = _capture(
             [XRAY_BIN, "run", "-test", "-c", path],
-            capture_output=True, text=True, timeout=15,
+            timeout=15, cancelled=cancelled,
             env={**_curl_env(), "XRAY_LOCATION_ASSET": ASSET_DIR},
         )
         if proc.returncode != 0:
@@ -230,13 +254,13 @@ def _check_config(outbound):
         os.unlink(path)
 
 
-def _fetch_exit_ip(port, timeout):
+def _fetch_exit_ip(port, timeout, cancelled):
     """Best-effort lookup of the address traffic actually exits from."""
     for endpoint in EXIT_IP_ENDPOINTS:
         proc, _ = _run_curl(
             ["--socks5", f"127.0.0.1:{port}", "--max-time", str(min(timeout, 8)),
              "--connect-timeout", "4", endpoint],
-            timeout=min(timeout, 8) + 3,
+            timeout=min(timeout, 8) + 3, cancelled=cancelled,
         )
         if proc is None:
             continue
@@ -250,12 +274,13 @@ def _fetch_exit_ip(port, timeout):
     return "", ""
 
 
-def test_config(uri, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, precheck=True):
+def test_config(uri, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, precheck=True, cancelled=None):
     """Parse a share URI, run it through Xray, and fetch `url` over it.
 
     Returns a TestResult. Never raises for a merely failing config; TestError is
     reserved for problems that stop the probe from running (bad input, no core).
     """
+    _check_cancel(cancelled)
     url = normalize_url(url)
     timeout = max(MIN_TIMEOUT, min(float(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
 
@@ -281,7 +306,7 @@ def test_config(uri, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, prec
 
     if precheck:
         try:
-            _check_config(outbound)
+            _check_config(outbound, cancelled)
         except TestError as exc:
             result.stage = "config"
             result.message = exc.args[0] if exc.args else str(exc)
@@ -306,7 +331,11 @@ def test_config(uri, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, prec
             _unlink(config_path, log_path)
             raise TestError(f"could not start xray: {exc}") from exc
         try:
-            _wait_for_port(port, proc, log_path, time.time() + STARTUP_GRACE)
+            _wait_for_port(port, proc, log_path, time.time() + STARTUP_GRACE, cancelled)
+        except CancelledError:
+            _terminate(proc, log_path)
+            _unlink(config_path, log_path)
+            raise
         except TestError as exc:
             log = list(exc.args[1]) if len(exc.args) > 1 else _read_log(log_path, proc)
             _terminate(proc, log_path)
@@ -334,7 +363,7 @@ def test_config(uri, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, prec
              "--connect-timeout", str(timeout),
              "-w", "%{http_code} %{time_total} %{time_connect} %{time_appconnect} %{size_download} %{speed_download}",
              url],
-            timeout=timeout + 5,
+            timeout=timeout + 5, cancelled=cancelled,
         )
         if error or proc_result is None:
             result.stage = "request"
@@ -361,7 +390,7 @@ def test_config(uri, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, prec
             result.stage = "done"
             result.message = f"reachable in {result.time_total:.2f}s (HTTP {code})"
             if want_exit_ip:
-                result.exit_ip, result.exit_country = _fetch_exit_ip(port, timeout)
+                result.exit_ip, result.exit_country = _fetch_exit_ip(port, timeout, cancelled)
         else:
             result.stage = "request"
             result.log = _read_log(log_path, proc)
@@ -373,7 +402,7 @@ def test_config(uri, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, prec
 
 
 def test_many(uris, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, workers=4,
-              progress=None, on_result=None):
+              progress=None, on_result=None, cancelled=None):
     """Test many share URIs, a few at a time, preserving input order.
 
     Exact duplicate URIs are only probed once and the result is reused, which
@@ -392,7 +421,8 @@ def test_many(uris, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, worke
 
     def run(key):
         try:
-            result = test_config(key, url, timeout=timeout, want_exit_ip=want_exit_ip)
+            result = test_config(key, url, timeout=timeout, want_exit_ip=want_exit_ip,
+                               cancelled=cancelled)
         except TestError as exc:
             result = TestResult(
                 ok=False,
@@ -402,23 +432,32 @@ def test_many(uris, url=None, timeout=DEFAULT_TIMEOUT, want_exit_ip=False, worke
             )
         return result
 
-    with ThreadPoolExecutor(max_workers=max(1, min(workers, 8))) as pool:
-        pending = {pool.submit(run, key): indexes for key, indexes in seen.items()}
-        try:
-            for future in as_completed(pending):
+    # Keep only one wave of work outstanding so cancellation never drains
+    # a large queue of stale probes.
+    limit = max(1, min(workers, MAX_WORKERS))
+    remaining = iter(seen.items())
+    pending = {}
+    with ThreadPoolExecutor(max_workers=limit) as pool:
+        while True:
+            _check_cancel(cancelled)
+            while len(pending) < limit:
+                item = next(remaining, None)
+                if item is None:
+                    break
+                key, indexes = item
+                pending[pool.submit(run, key)] = indexes
+            if not pending:
+                break
+            finished, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in finished:
                 result = future.result()
-                for index in pending[future]:
+                for index in pending.pop(future):
                     results[index] = replace(result)
                     done += 1
                     if on_result:
                         on_result(index, results[index])
                     if progress:
                         progress(done, len(uris))
-        except BaseException:
-            # A disconnected stream must not keep probing the queued configs.
-            for future in pending:
-                future.cancel()
-            raise
     return results
 
 

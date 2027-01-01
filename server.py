@@ -3,7 +3,9 @@
 import argparse
 import json
 import os
+import select
 import socket
+from concurrent.futures import CancelledError
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import ThreadingMixIn
@@ -84,6 +86,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(200, body, STATIC_TYPES[ext])
 
+    def _disconnected(self):
+        # Peek without consuming a possible next request on a keep-alive socket.
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return True
+
     def do_POST(self):
         if self.path.split("?", 1)[0] not in ("/api/test", "/api/bulk"):
             self._send(404, "not found", "text/plain; charset=utf-8")
@@ -133,11 +143,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = tester.test_config(
-                payload.get("uri", ""),
-                payload.get("url", ""),
+                payload.get("uri", ""), cancelled=self._disconnected,
+                url=payload.get("url", ""),
                 timeout=payload.get("timeout", DEFAULT_TIMEOUT),
                 want_exit_ip=bool(payload.get("exit_ip", True)),
             )
+        except CancelledError:
+            self.close_connection = True
+            return
         except (tester.TestError, ConfigError) as exc:
             self._json(200, {"ok": False, "stage": "input", "message": str(exc), "log": []})
             return
@@ -151,6 +164,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_bulk(self, payload):
         """Test a pasted list of configs, a few in parallel."""
+        workers = payload.get("workers", BULK_WORKERS)
+        if type(workers) is not int or not 1 <= workers <= tester.MAX_WORKERS:
+            self._json(400, {"ok": False, "message": f"workers must be an integer from 1 to {tester.MAX_WORKERS}"})
+            return
         raw = payload.get("uris") or payload.get("text") or ""
         skipped = 0
         if isinstance(raw, list):
@@ -171,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if payload.get("stream") is True:
-            self._stream_bulk(payload, uris, skipped, url)
+            self._stream_bulk(payload, uris, skipped, url, workers)
             return
 
         def worker():
@@ -180,12 +197,15 @@ class Handler(BaseHTTPRequestHandler):
                 url=url,
                 timeout=payload.get("timeout", DEFAULT_TIMEOUT),
                 want_exit_ip=bool(payload.get("exit_ip", True)),
-                workers=BULK_WORKERS,
+                workers=workers, cancelled=self._disconnected,
             )
 
         try:
             with CONCURRENT_TESTS:
                 results = worker()
+        except CancelledError:
+            self.close_connection = True
+            return
         except (tester.TestError, ConfigError) as exc:
             self._json(200, {"ok": False, "stage": "input", "message": str(exc)})
             return
@@ -207,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             "results": rows,
         })
 
-    def _stream_bulk(self, payload, uris, skipped, url):
+    def _stream_bulk(self, payload, uris, skipped, url, workers):
         """Flush one JSON line per finished config; ordinary requests keep JSON."""
         started = False
 
@@ -241,11 +261,11 @@ class Handler(BaseHTTPRequestHandler):
                 tester.test_many(
                     uris, url=url, timeout=payload.get("timeout", DEFAULT_TIMEOUT),
                     want_exit_ip=bool(payload.get("exit_ip", True)),
-                    workers=BULK_WORKERS, on_result=on_result,
+                    workers=workers, cancelled=self._disconnected, on_result=on_result,
                 )
                 emit({"type": "done", "ok": True, "total": len(uris),
                       "working": working, "skipped": skipped})
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, CancelledError):
             return
         except Exception as exc:
             self.log_message("stream error: %r", exc)
