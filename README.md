@@ -16,8 +16,9 @@ invalid configs. It contains no personal subscriptions or public proxy servers.*
 - Tests four configs at a time and displays each result as soon as it finishes.
 - Shows a tested/total counter, progress, and working configs sorted by latency.
 - Copies working links or exports completed results as TSV while a batch runs.
-- Uses Python's standard library and plain HTML/CSS/JavaScript. No pip install,
-  Node.js, or frontend build step is needed to run the app.
+- The dashboard is a React, Vite, and TypeScript app; the backend uses Python's
+  standard library only. `./setup.sh` builds the dashboard, so no pip install or
+  Node.js is needed at runtime.
 
 ## Supported systems and requirements
 
@@ -28,6 +29,7 @@ Linux tools inside WSL2; native Windows and macOS installation are not supported
 Install these tools using your operating system's package manager:
 
 - **Python 3.10 or newer**
+- **Node.js 20 or newer** with **npm** (to build the React dashboard)
 - **Bash**
 - **curl**
 - **unzip** (for the Xray download)
@@ -48,15 +50,30 @@ python3 server.py
 Open **http://127.0.0.1:8000** in your browser. Paste your configs, choose a target
 URL, and click **test config**. Keep the terminal open; press Ctrl+C to stop.
 
-`setup.sh` downloads a pinned Xray release into `bin/` and skips the download if
-an executable is already installed there. The binary and downloaded assets are
-excluded from Git. To select a different upstream version for a fresh install:
+`setup.sh` downloads a pinned Xray release into `bin/` (skipping the download if
+an executable is already installed there) and builds the dashboard in
+`frontend/` into `frontend/dist/`. The binary, downloaded assets, `node_modules`,
+and build output are excluded from Git. To select a different upstream version
+for a fresh install:
 
 ```bash
 XRAY_VERSION=v26.3.27 ./setup.sh
 ```
 
 This setting does not replace an existing installation.
+
+### Frontend development
+
+To work on the dashboard with hot reload, keep the backend running and start the
+Vite dev server in a second terminal. `/api` requests proxy to port 8000:
+
+```bash
+python3 server.py          # terminal 1
+cd frontend && npm install && npm run dev   # terminal 2
+```
+
+Open **http://localhost:5173**. Rebuild with `npm run build` (type-checks the
+TypeScript and writes `frontend/dist/`) before running the production server.
 
 ### Run in the background
 
