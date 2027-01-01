@@ -1,0 +1,14 @@
+{
+  "name": "v2ray-config-tester",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently --kill-others --names backend,frontend \"python3 -u server.py\" \"npm --prefix frontend run dev\"",
+    "build": "npm --prefix frontend run build",
+    "start": "./manage.sh start",
+    "stop": "./manage.sh stop",
+    "test": "python3 -m unittest discover -p '*test.py' -v"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.5"
+  }
+}
