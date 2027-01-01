@@ -62,18 +62,25 @@ XRAY_VERSION=v26.3.27 ./setup.sh
 
 This setting does not replace an existing installation.
 
-### Frontend development
+### Root npm commands
 
-To work on the dashboard with hot reload, keep the backend running and start the
-Vite dev server in a second terminal. `/api` requests proxy to port 8000:
+After `./setup.sh`, install the development tools once with `npm ci` in the
+repository root. Stop any existing backend on port 8000 before starting development.
 
 ```bash
-python3 server.py          # terminal 1
-cd frontend && npm install && npm run dev   # terminal 2
+npm run dev
 ```
 
-Open **http://localhost:5173**. Rebuild with `npm run build` (type-checks the
-TypeScript and writes `frontend/dist/`) before running the production server.
+Open the URL Vite prints (usually **http://localhost:5173**). Vite reloads
+frontend changes and proxies `/api` to the Python server on port 8000.
+Press Ctrl+C to stop both services.
+
+| Command | Action |
+| --- | --- |
+| `npm run build` | Type-check and build the dashboard into `frontend/dist/` |
+| `npm start` | Serve the built dashboard and API in the background on port 8000 |
+| `npm stop` | Stop the background server |
+| `npm test` | Run the Python test suite |
 
 ### Run in the background
 
