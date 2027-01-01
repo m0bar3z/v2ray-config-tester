@@ -11,12 +11,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import ThreadingMixIn
 
 import tester
+from subscription import import_links, SubscriptionError
 from v2ray_uri import ConfigError, SUPPORTED, split_uris, split_clipboard
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = BASE_DIR
 MAX_BODY = 320 * 1024
 BULK_WORKERS = 4
+IMPORT_SLOTS = threading.BoundedSemaphore(3)
 CONCURRENT_TESTS = threading.Semaphore(6)
 DEFAULT_TIMEOUT = tester.DEFAULT_TIMEOUT
 TEST_TIMEOUT = 75
@@ -95,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
             return True
 
     def do_POST(self):
-        if self.path.split("?", 1)[0] not in ("/api/test", "/api/bulk"):
+        if self.path.split("?", 1)[0] not in ("/api/test", "/api/bulk", "/api/subscription"):
             self._send(404, "not found", "text/plain; charset=utf-8")
             return
 
@@ -120,6 +122,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json(400, {"ok": False, "message": "body must be a JSON object"})
+            return
+
+        if self.path.split("?", 1)[0] == "/api/subscription":
+            if self.headers.get_content_type() != "application/json":
+                self._json(415, {"ok": False, "message": "Expected JSON."})
+            elif not IMPORT_SLOTS.acquire(blocking=False):
+                self._json(429, {"ok": False, "message": "Too many imports. Try again shortly."})
+            else:
+                try:
+                    self._json(200, {"ok": True, "uris": import_links(payload.get("url"))})
+                except SubscriptionError as exc:
+                    self._json(400, {"ok": False, "message": str(exc)})
+                finally:
+                    IMPORT_SLOTS.release()
             return
 
         if not tester.xray_available():
