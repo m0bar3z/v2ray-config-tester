@@ -15,7 +15,7 @@ from subscription import import_links, SubscriptionError
 from v2ray_uri import ConfigError, SUPPORTED, split_uris, split_clipboard
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STATIC_DIR = BASE_DIR
+STATIC_DIR = os.path.join(BASE_DIR, "frontend", "dist")
 MAX_BODY = 320 * 1024
 BULK_WORKERS = 4
 IMPORT_SLOTS = threading.BoundedSemaphore(3)
@@ -30,6 +30,13 @@ STATIC_TYPES = {
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
     ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".webmanifest": "application/manifest+json",
 }
 
 
@@ -73,7 +80,19 @@ class Handler(BaseHTTPRequestHandler):
         if not target.startswith(STATIC_DIR + os.sep) and target != STATIC_DIR:
             self._send(403, "forbidden", "text/plain; charset=utf-8")
             return
+        # SPA fallback: unknown extensionless paths render the app shell.
+        if not os.path.isfile(target) and "." not in os.path.basename(relative):
+            relative = "index.html"
+            target = os.path.join(STATIC_DIR, relative)
         if not os.path.isfile(target):
+            if relative == "index.html":
+                self._send(
+                    503,
+                    "frontend is not built - run ./setup.sh or: "
+                    "cd frontend && npm install && npm run build",
+                    "text/plain; charset=utf-8",
+                )
+                return
             self._send(404, "not found", "text/plain; charset=utf-8")
             return
         ext = os.path.splitext(target)[1].lower()
